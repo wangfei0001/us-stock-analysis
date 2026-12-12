@@ -13,18 +13,18 @@ function render(snap) {
   SNAP = snap;
   const ai = snap.aiAnalysis;
   $("aiHeadline").textContent = ai?.headline || "AI 解读暂不可用";
-  $("aiSummary").textContent = ai?.summary || "本次刷新没有生成 AI 解读，请查看规则评分与原始数据。";
+  $("aiSummary").textContent = ai?.summary || "本次更新没有生成 AI 摘要，请查看规则评分与原始数据。";
   $("aiOutlook").textContent = ai?.outlook || "—";
   const list = (id, values) => $(id).innerHTML = (values?.length ? values : ["—"]).map((x) => `<li>${x}</li>`).join("");
   list("aiRisks", ai?.risks); list("aiActions", ai?.actions);
-  $("aiMeta").textContent = ai ? `AI 模型 ${ai.model} · 生成于 ${new Date(ai.generatedAt).toLocaleString("zh-CN", { timeZone: "Australia/Sydney" })}（悉尼）· 基于数据日 ${ai.dataDate} · 仅供研究参考，不构成投资建议。` : "AI 内容暂不可用；规则评分仍可正常查看。";
+  $("aiMeta").textContent = ai ? `AI 模型 ${ai.model} · 生成于 ${new Date(ai.generatedAt).toLocaleString("zh-CN", { timeZone: "Australia/Sydney" })}（悉尼）· 基于数据日 ${ai.dataDate} · 仅供研究参考，不构成投资、交易或收益保证。` : "AI 摘要暂不可用；规则评分仍可正常查看。";
   $("snapshotLine").textContent =
     `数据日 ${snap.dataDate} · ${snap.fetchedAt ? "抓取于 " + new Date(snap.fetchedAt).toLocaleString("zh-CN", { timeZone: "Australia/Sydney" }) + "（悉尼）" : ""} · 行情成功 ${snap.stocksOk} 只${snap.stocksFailed ? ` · ${snap.stocksFailed} 只抓取失败已沿用上次` : ""} · 来源 ${snap.source || "daily refresh"}`;
   $("riskScore").textContent = snap.riskScore;
   const lv = $("riskLevel");
   lv.textContent = snap.level;
   lv.className = levelClass(snap.level);
-  $("positionCap").textContent = "建议总仓位 " + snap.positionCap;
+  $("positionCap").textContent = "模型参考仓位区间 " + snap.positionCap;
   $("gaugeMarker").style.left = snap.riskScore + "%";
   $("rawLevelLine").textContent = snap.rawLevel !== snap.level
     ? `原始等级 ${snap.rawLevel}，事件保护生效后降为 ${snap.level}。`
@@ -208,7 +208,7 @@ $("refreshBtn").addEventListener("click", async () => {
     const j = await r.json();
     if (!j.ok) throw new Error(j.error || "刷新失败");
     render(j.snapshot);
-    $("refreshStatus").textContent = `已刷新到 ${j.snapshot.dataDate}`;
+    $("refreshStatus").textContent = `已更新到 ${j.snapshot.dataDate}`;
   } catch (e) {
     $("refreshStatus").textContent = "刷新失败：" + e.message + "（已保留上一次快照）";
   } finally { btn.disabled = false; }
