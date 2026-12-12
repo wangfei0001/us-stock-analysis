@@ -1,0 +1,36 @@
+# Plain-Docker production variant (NOT needed when deploying via Coolify —
+# Coolify generates its own Traefik routing from the domain you set).
+# Use only if deploying directly on a host that already runs Traefik with
+# the `web` network and a `letsencrypt` resolver, as on the Coolify VPS.
+#
+#   docker compose -f docker-compose.prod.yml up -d --build
+#
+# Domain: us-stocks.jackywang.me (Traefik + Let's Encrypt, automatic HTTPS).
+
+services:
+  us-stocks:
+    build: .
+    container_name: us-stocks
+    restart: unless-stopped
+    environment:
+      TZ: Australia/Sydney
+      PORT: "3000"
+      # FRED_API_KEY: ""        # optional
+      # EDGAR_USER_AGENT: "us-stocks-jackywang/1.0 (contact: us-stocks.jackywang.me)"
+    volumes:
+      - us-stocks-data:/app/data
+    networks:
+      - web
+    labels:
+      - "traefik.enable=true"
+      - "traefik.http.routers.us-stocks.rule=Host(`us-stocks.jackywang.me`)"
+      - "traefik.http.routers.us-stocks.entrypoints=websecure"
+      - "traefik.http.routers.us-stocks.tls.certresolver=letsencrypt"
+      - "traefik.http.services.us-stocks.loadbalancer.server.port=3000"
+
+networks:
+  web:
+    external: true
+
+volumes:
+  us-stocks-data:

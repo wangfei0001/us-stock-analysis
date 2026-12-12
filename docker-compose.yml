@@ -1,0 +1,26 @@
+# Local run:  docker compose up --build
+# Then open http://localhost:3000
+#
+# Production (Coolify VPS) does NOT use this file: deploy from the
+# Dockerfile in Coolify ("Dockerfile" build type) and set the domain
+# us-stocks.jackywang.me there — Coolify/Traefik handles routing + HTTPS.
+# See coolify.md. This compose file is for local verification only.
+# (A Traefik-labelled production compose variant is in
+# docker-compose.prod.yml for a plain-Docker host.)
+
+services:
+  us-stocks:
+    build: .
+    container_name: us-stocks
+    restart: unless-stopped
+    environment:
+      TZ: Australia/Sydney
+      PORT: "3000"
+      # FRED_API_KEY: ""        # optional, improves FRED reliability
+      # EDGAR_USER_AGENT: "us-stocks-jackywang/1.0 (contact: us-stocks.jackywang.me)"
+      # REFRESH_ON_START: "false"
+    ports:
+      - "3000:3000"
+    volumes:
+      # Snapshots + fundamentals cache survive container restarts.
+      - ./data:/app/data

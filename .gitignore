@@ -1,0 +1,5 @@
+.env
+node_modules/
+data/snapshots/20*.json
+!data/snapshots/2026-12-04.json
+data/fundamentals.json

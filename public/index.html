@@ -1,0 +1,122 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>美股分析工具 · Model C 保守防御型</title>
+<link rel="stylesheet" href="/styles.css">
+</head>
+<body>
+<div class="wrap">
+  <header class="top">
+    <div>
+      <h1>美股分析工具 <span class="sub">Model C · 保守防御型</span></h1>
+      <div class="sub" id="snapshotLine">加载中…</div>
+    </div>
+    <div>
+      <button id="refreshBtn" type="button">刷新最新收盘</button>
+      <span class="sub" id="refreshStatus"></span>
+    </div>
+  </header>
+
+  <div id="protectionBanner"></div>
+
+  <section class="panel hero">
+    <div>
+      <div class="sub">综合风险分</div>
+      <div class="score" id="riskScore">–</div>
+      <div style="margin-top:10px"><span class="level" id="riskLevel">–</span>
+        <span id="positionCap" style="margin-left:8px"></span></div>
+      <div class="gauge"><div class="marker" id="gaugeMarker" style="left:0%"></div></div>
+      <div class="gauge-labels"><span>R1 0–20</span><span>R2 21–40</span><span>R3 41–54</span><span>R4 55–80</span><span>R5 81–100</span></div>
+      <div class="sub" id="rawLevelLine" style="margin-top:8px"></div>
+    </div>
+    <div>
+      <h2 style="margin-top:0">五项风险分项</h2>
+      <div id="components"></div>
+      <div class="kv" id="marketKv"></div>
+    </div>
+  </section>
+
+  <section class="panel">
+    <h2>R1–R5 纪律</h2>
+    <table>
+      <thead><tr><th>等级</th><th>分数</th><th>建议总仓位</th><th>单只上限</th><th>操作</th></tr></thead>
+      <tbody>
+        <tr><td><span class="level R1">R1</span></td><td>0–20</td><td>70–90%</td><td>10%</td><td>正常配置，可分批买入</td></tr>
+        <tr><td><span class="level R2">R2</span></td><td>21–40</td><td>50–70%</td><td>10%</td><td>偏积极，留现金</td></tr>
+        <tr><td><span class="level R3">R3</span></td><td>41–54</td><td>15–25%</td><td>10%</td><td>只买评分最高的少量仓位</td></tr>
+        <tr><td><span class="level R4">R4</span></td><td>55–80</td><td>5–15%</td><td>10%</td><td>只观察，不强烈买入</td></tr>
+        <tr><td><span class="level R5">R5</span></td><td>81–100</td><td>0–5%</td><td>10%</td><td>几乎空仓，等待风险释放</td></tr>
+      </tbody>
+    </table>
+    <div class="sub" style="margin-top:8px">当前等级 <b id="disciplineLevel">–</b>，对应建议总仓位 <b id="disciplineCap">–</b>。R4 及以上不给“买入”，只给观察。</div>
+  </section>
+
+  <section class="panel">
+    <h2>经济日历 <span class="sub">（美东 ET / 悉尼 AEDT 双时间）</span></h2>
+    <table>
+      <thead><tr><th>日期</th><th>事件</th><th>美东时间</th><th>悉尼时间</th><th>事件保护</th></tr></thead>
+      <tbody id="calendarBody"></tbody>
+    </table>
+    <div class="sub" style="margin-top:8px">事件保护：NFP / CPI / FOMC 前 2 天自动降一档，公布后按实际数据恢复。重叠保护只降一档，不叠加。</div>
+  </section>
+
+  <section class="panel">
+    <h2>压力测试 <span class="sub">（只改假设，不改真实快照）</span></h2>
+    <div class="slider-row"><span>VIX 恐慌指数</span><input type="range" id="stVix" min="10" max="45" step="0.5" value="21.67"><span class="mono" id="stVixV">21.67</span></div>
+    <div class="slider-row"><span>10 年期美债 %</span><input type="range" id="stTnx" min="2" max="7" step="0.05" value="5.02"><span class="mono" id="stTnxV">5.02</span></div>
+    <div class="slider-row"><span>非农新增（千人）</span><input type="range" id="stNfp" min="-200" max="300" step="10" value="-6"><span class="mono" id="stNfpV">-6k</span></div>
+    <div style="margin-top:10px">假设风险分：<b class="mono" id="stressScore">–</b>　等级：<b id="stressLevel">–</b>　建议仓位：<b id="stressCap">–</b></div>
+  </section>
+
+  <section class="panel">
+    <h2>推荐列表 <span class="sub" id="listCount"></span></h2>
+    <div class="toolbar">
+      <input id="search" type="search" placeholder="搜索代码 / 中文名 / 行业，如 NVDA、英伟达、半导体">
+      <select id="filterRating">
+        <option value="">全部评级</option><option value="买入">买入</option><option value="观察">观察</option><option value="回避">回避</option>
+      </select>
+      <select id="sortBy">
+        <option value="score">按评分</option><option value="price">按价格</option><option value="chg">按涨跌幅</option><option value="ticker">按代码</option>
+      </select>
+    </div>
+    <table>
+      <thead><tr><th>代码</th><th>名称</th><th>行业</th><th class="num">价格</th><th class="num">涨跌</th><th class="num">评分</th><th>评级</th><th class="num">买入区</th><th class="num">止损</th><th class="num">目标</th></tr></thead>
+      <tbody id="stockBody"></tbody>
+    </table>
+    <div class="pager">
+      <button class="ghost" id="prevPage" type="button">上一页</button>
+      <span id="pageInfo" class="sub"></span>
+      <button class="ghost" id="nextPage" type="button">下一页</button>
+    </div>
+    <div class="sub" style="margin-top:8px">点一行展开详情：五项分项分、基本面（营收增速 / 净利率 / ROE / PE / EPS）、技术位、风险回报比。</div>
+    <div id="stockDetail"></div>
+  </section>
+
+  <section class="panel">
+    <h2>评分方法与数据来源</h2>
+    <h3>什么是真实数据，什么是模型算出来的</h3>
+    <ul>
+      <li><b>真实数据：</b>股价、涨跌、均线、RSI、ATR、52 周高低来自 Yahoo Finance 日线；宏观（失业率、非农、CPI、10 年期美债）来自 FRED；营收、净利润、净资产来自 SEC EDGAR 财报。每一份快照都标注数据日。</li>
+      <li><b>模型算出来的：</b>五项风险分、综合风险分、R 等级、个股五项评分、评级、买入区、止损、目标价、风险回报比。它们是按 Model C 规则算的，不是市场报价，不能当作买卖保证。</li>
+      <li><b>快照性质：</b>每天早上悉尼时间约 08:00 自动刷新一次（美股收盘后），平时打开看到的是最近一次快照，不是盘中实时行情。</li>
+    </ul>
+    <h3>为什么新版是 41.8 分 R3，旧静态页是 59 分 R4？</h3>
+    <p>两个分数口径不同。旧静态页 59 分是人工研判口径；新版 41.8 分是纯机械模型按同一天（2026-12-04）的数据算出来的：货币政策 61.9、就业 33.9、通胀 29.0、市场情绪 41.2、地缘 11.4，加权后 41.8。模型没变（都是 Model C），变的是“人脑判断”换成了“公式计算”。R3 建议总仓位 15–25%。</p>
+    <h3>数据缺口（诚实说明）</h3>
+    <ul>
+      <li><b>ANT（Anthropic）：</b>2026-11-19 才上市，历史不足 16 个交易日，按规则暂不评分；数据够了会自动出现。另注意：约 3.03 亿股 12 月 15 日解禁，12 月 21 日纳入纳斯达克 100。</li>
+      <li><b>基本面空白：</b>个别公司 EDGAR 财报口径对不上或无摊薄 EPS 概念（如 Visa），对应格子显示 —，不影响价格与技术面评分。</li>
+      <li><b>非农预期：</b>免费渠道没有统一的预期值共识，刷新时用最近一次公布的预期值（当前为 +9 万人），并在日志中标注。</li>
+      <li><b>市场宽度：</b>站上 200 日线比例没有免费实时源，刷新时沿用上次快照值，并在页面方法说明中标注。</li>
+    </ul>
+    <h3>风险分走势</h3>
+    <div id="historyLine" class="mono" style="font-size:13px"></div>
+  </section>
+
+  <footer>美股分析工具 · Model C 保守防御型 · 数据：Yahoo Finance / FRED / SEC EDGAR · 仅供研究参考，不构成投资建议。</footer>
+</div>
+<script src="/app.js"></script>
+</body>
+</html>
