@@ -3,7 +3,8 @@ const OPENAI_URL = "https://api.openai.com/v1/chat/completions";
 export async function generateAiAnalysis(snapshot, log = console, cacheFile = null) {
   if (cacheFile) {
     try {
-      const cached = JSON.parse((await import("node:fs/promises")).readFile(cacheFile, "utf8"));
+      const fs = await import("node:fs/promises");
+      const cached = JSON.parse(await fs.readFile(cacheFile, "utf8"));
       if (cached?.dataDate === snapshot.dataDate) return cached;
     } catch { /* cache miss */ }
   }
