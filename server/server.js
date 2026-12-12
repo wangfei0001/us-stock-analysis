@@ -8,8 +8,8 @@
 //   DATA_DIR        default <project>/data (snapshots live here; mount a
 //                   volume on this path in Coolify/Docker so snapshots
 //                   survive container restarts)
-//   REFRESH_ON_START  "true" = run a refresh at boot (default false — the
-//                   seed snapshot is served until the scheduled run)
+//   REFRESH_ON_START  "false" = skip the boot refresh (default true — avoid
+//                   serving the seed snapshot indefinitely after deployment)
 //   TZ              set to Australia/Sydney in Docker/Coolify
 
 import http from "node:http";
@@ -31,6 +31,11 @@ function readLatest() {
     catch { /* try next */ }
   }
   return null;
+}
+
+function snapshotAgeDays(snap) {
+  if (!snap?.dataDate) return null;
+  return Math.max(0, (Date.now() - new Date(`${snap.dataDate}T23:59:59Z`).getTime()) / 86400000);
 }
 
 function history() {
@@ -103,7 +108,7 @@ const server = http.createServer(async (req, res) => {
   if (url.pathname === "/api/dashboard") {
     const snap = readLatest();
     if (!snap) return send(503, { ok: false, error: "no snapshot yet" });
-    return send(200, { ok: true, snapshot: snap, history: history() });
+    return send(200, { ok: true, snapshot: snap, snapshotAgeDays: snapshotAgeDays(snap), history: history() });
   }
 
   if (url.pathname === "/api/history") return send(200, { ok: true, history: history() });
@@ -124,12 +129,12 @@ const server = http.createServer(async (req, res) => {
   if (file.includes("..")) return send(403, "forbidden", "text/plain");
   const full = path.join(PUBLIC, file);
   if (!fs.existsSync(full) || !fs.statSync(full).isFile()) return send(404, "not found", "text/plain");
-  res.writeHead(200, { "Content-Type": MIME[path.extname(full)] || "application/octet-stream" });
+  res.writeHead(200, { "Content-Type": MIME[path.extname(full)] || "application/octet-stream", "Cache-Control": "no-store, max-age=0" });
   fs.createReadStream(full).pipe(res);
 });
 
 server.listen(PORT, () => {
   console.log(`[server] us-stocks listening on :${PORT} (TZ=${process.env.TZ || "unset"})`);
   scheduleDaily();
-  if (process.env.REFRESH_ON_START === "true") doRefresh("startup");
+  if (process.env.REFRESH_ON_START !== "false") doRefresh("startup");
 });

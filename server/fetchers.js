@@ -56,14 +56,16 @@ export async function fetchYahooHistory(symbol, range = "1y", interval = "1d") {
       const closes = (q.close || []).map((v) => (v == null ? null : v));
       const highs = q.high || [], lows = q.low || [], vols = q.volume || [];
       // Drop leading nulls; keep only rows with a close.
+      const timestamps = r.timestamp || [];
       const rows = [];
       for (let i = 0; i < closes.length; i++) {
         if (closes[i] == null) continue;
-        rows.push({ close: closes[i], high: highs[i] ?? closes[i], low: lows[i] ?? closes[i], volume: vols[i] ?? 0 });
+        rows.push({ date: timestamps[i] ? new Date(timestamps[i] * 1000).toISOString().slice(0, 10) : null, close: closes[i], high: highs[i] ?? closes[i], low: lows[i] ?? closes[i], volume: vols[i] ?? 0 });
       }
       const meta = r.meta || {};
       return { symbol, rows, currency: meta.currency, exchange: meta.exchangeName,
         lastClose: rows.length ? rows[rows.length - 1].close : null,
+        lastDate: rows.length ? rows[rows.length - 1].date : null,
         // NOTE: meta.chartPreviousClose is the close BEFORE the requested
         // range (a year ago for range=1y) — NOT yesterday's close. The
         // previous session's close is the second-to-last row.

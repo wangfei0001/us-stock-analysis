@@ -11,6 +11,13 @@ function levelClass(l) { return "level " + l; }
 
 function render(snap) {
   SNAP = snap;
+  const ai = snap.aiAnalysis;
+  $("aiHeadline").textContent = ai?.headline || "AI 解读暂不可用";
+  $("aiSummary").textContent = ai?.summary || "本次刷新没有生成 AI 解读，请查看规则评分与原始数据。";
+  $("aiOutlook").textContent = ai?.outlook || "—";
+  const list = (id, values) => $(id).innerHTML = (values?.length ? values : ["—"]).map((x) => `<li>${x}</li>`).join("");
+  list("aiRisks", ai?.risks); list("aiActions", ai?.actions);
+  $("aiMeta").textContent = ai ? `AI 模型 ${ai.model} · 生成于 ${new Date(ai.generatedAt).toLocaleString("zh-CN", { timeZone: "Australia/Sydney" })}（悉尼）· 基于数据日 ${ai.dataDate} · 仅供研究参考，不构成投资建议。` : "AI 内容暂不可用；规则评分仍可正常查看。";
   $("snapshotLine").textContent =
     `数据日 ${snap.dataDate} · ${snap.fetchedAt ? "抓取于 " + new Date(snap.fetchedAt).toLocaleString("zh-CN", { timeZone: "Australia/Sydney" }) + "（悉尼）" : ""} · 行情成功 ${snap.stocksOk} 只${snap.stocksFailed ? ` · ${snap.stocksFailed} 只抓取失败已沿用上次` : ""} · 来源 ${snap.source || "daily refresh"}`;
   $("riskScore").textContent = snap.riskScore;
@@ -177,6 +184,9 @@ async function load() {
     const j = await r.json();
     if (!j.ok) throw new Error(j.error || "no snapshot");
     render(j.snapshot);
+    if (j.snapshotAgeDays != null && j.snapshotAgeDays > 3) {
+      $("snapshotLine").textContent += ` · ⚠ 数据已超过 ${Math.floor(j.snapshotAgeDays)} 天未更新`;
+    }
     $("historyLine").textContent = (j.history || []).map((h) => `${h.dataDate}: ${h.riskScore} (${h.level})`).join("  ·  ") || "暂无历史";
   } catch (e) {
     $("snapshotLine").textContent = "加载失败：" + e.message + "（请确认服务器在运行）";

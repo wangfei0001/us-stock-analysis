@@ -15,11 +15,13 @@ import {
   fetchYahooHistory, fetchYahooQuote, fetchMacroInputs, fetchTickerCikMap,
   fetchFundamentals, mapLimit,
 } from "./fetchers.js";
+import { generateAiAnalysis } from "./ai.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 export const DATA_DIR = process.env.DATA_DIR || path.join(__dirname, "..", "data");
 export const SNAP_DIR = path.join(DATA_DIR, "snapshots");
 const FUND_CACHE = path.join(DATA_DIR, "fundamentals.json");
+const AI_CACHE = path.join(DATA_DIR, "ai-analysis.json");
 
 function readJson(file, fallback) {
   try { return JSON.parse(fs.readFileSync(file, "utf8")); } catch { return fallback; }
@@ -52,15 +54,13 @@ export async function runRefresh({ dataDateOverride = null, log = console } = {}
   }
   const spxRows = idx.spx?.rows;
   if (!spxRows || !spxRows.length) throw new Error("SPX history unavailable — aborting refresh, previous snapshot kept");
-  // Data date = last SPX close date (US trading day), from Yahoo meta time.
-  const dataDate = dataDateOverride || new Date().toISOString().slice(0, 10);
-  // NOTE: Yahoo chart has no per-bar dates in this minimal parser; the data
-  // date is "today" in the server's timezone only when the US market has
-  // closed. The scheduler runs at 08:00 Sydney = 16:00-17:00 ET previous
-  // day, i.e. after the US close, so today (Sydney) == last US trading day.
-  // If the refresh runs on a US holiday/weekend, the fetched closes are
-  // unchanged and the snapshot is still stored under the new date with the
-  // same prices — the UI shows the data date, so this is visible, not hidden.
+  // Data date = last SPX close date (US trading day), from Yahoo bar timestamp.
+  // Always label the snapshot with the date of the latest market bar, not
+  // the server calendar date. This prevents a weekend/holiday refresh from
+  // presenting Friday's prices as if they were Saturday/Sunday data.
+  const dataDate = dataDateOverride || idx.spx.lastDate || new Date().toISOString().slice(0, 10);
+  // On a US holiday/weekend the fetched closes may be unchanged, but the
+  // snapshot remains labeled with the actual last market bar date.
 
   // 2) Macro inputs: FRED (primary) with Yahoo fallbacks for market series.
   let macro = null;
@@ -179,6 +179,7 @@ export async function runRefresh({ dataDateOverride = null, log = console } = {}
 
   const snapshot = buildSnapshot({ dataDate, inputs, stocks, stocksOk, stocksFailed, source: "refresh" });
   snapshot.excluded = excluded;
+  snapshot.aiAnalysis = await generateAiAnalysis(snapshot, log, AI_CACHE);
   snapshot.runMs = Date.now() - started.getTime();
   writeJson(path.join(SNAP_DIR, `${dataDate}.json`), snapshot);
   writeJson(path.join(SNAP_DIR, "latest.json"), snapshot);
