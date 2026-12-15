@@ -67,8 +67,14 @@ async function doRefresh(trigger) {
 
 // Sydney wall-clock offset from UTC at a given instant (DST-aware via Intl).
 function sydneyOffsetMs(date) {
-  const wall = new Date(date.toLocaleString("en-US", { timeZone: "Australia/Sydney" }));
-  return wall.getTime() - date.getTime();
+  const parts = new Intl.DateTimeFormat("en-US", {
+    timeZone: "Australia/Sydney",
+    year: "numeric", month: "2-digit", day: "2-digit",
+    hour: "2-digit", minute: "2-digit", second: "2-digit",
+    hourCycle: "h23",
+  }).formatToParts(date);
+  const values = Object.fromEntries(parts.filter((p) => p.type !== "literal").map((p) => [p.type, Number(p.value)]));
+  return Date.UTC(values.year, values.month - 1, values.day, values.hour, values.minute, values.second) - date.getTime();
 }
 
 // Next 08:00 Australia/Sydney as an absolute instant.
