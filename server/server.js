@@ -80,11 +80,15 @@ function sydneyOffsetMs(date) {
 // Next 08:00 Australia/Sydney as an absolute instant.
 function msUntilNext0800Sydney() {
   const now = new Date();
-  const wall = new Date(now.toLocaleString("en-US", { timeZone: "Australia/Sydney" }));
-  // wall is the Sydney date/time read as if it were UTC; its UTC fields are
-  // the Sydney wall-clock fields.
-  let y = wall.getUTCFullYear(), m = wall.getUTCMonth(), d = wall.getUTCDate();
-  if (wall.getUTCHours() >= 8) d += 1; // today's 08:00 already passed
+  const parts = new Intl.DateTimeFormat("en-US", {
+    timeZone: "Australia/Sydney",
+    year: "numeric", month: "2-digit", day: "2-digit",
+    hour: "2-digit", minute: "2-digit", second: "2-digit",
+    hourCycle: "h23",
+  }).formatToParts(now);
+  const values = Object.fromEntries(parts.filter((p) => p.type !== "literal").map((p) => [p.type, Number(p.value)]));
+  let y = values.year, m = values.month - 1, d = values.day;
+  if (values.hour >= 8) d += 1; // today's 08:00 already passed
   // Sydney 08:00 on (y,m,d): UTC instant = 08:00 UTC minus the offset that
   // applies at that instant. Iterate twice so a DST change overnight lands.
   let target = Date.UTC(y, m, d, 8, 0, 0) - sydneyOffsetMs(new Date(Date.UTC(y, m, d, 8, 0, 0)));
