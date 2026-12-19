@@ -127,7 +127,7 @@ export async function runRefresh({ dataDateOverride = null, log = console } = {}
 
   // 3) Fundamentals cache (EDGAR, at most weekly).
   const fundCache = readJson(FUND_CACHE, { asOf: null, data: {} });
-  const fundStale = fundCache.schemaVersion !== 3 || !fundCache.asOf || (Date.now() - new Date(fundCache.asOf).getTime()) > 7 * 86400000;
+  const fundStale = fundCache.schemaVersion !== 4 || !fundCache.asOf || (Date.now() - new Date(fundCache.asOf).getTime()) > 7 * 86400000;
   let cikMap = null;
   if (fundStale) {
     try { cikMap = await fetchTickerCikMap(); } catch (e) { log.log(`[refresh] SEC ticker map failed: ${e.message}`); }
@@ -185,7 +185,7 @@ export async function runRefresh({ dataDateOverride = null, log = console } = {}
   }
   const breadthRows = stocks.filter((s) => s.price > 0 && s.ma200 > 0);
   if (breadthRows.length) inputs.breadthAbove200 = +((breadthRows.filter((s) => s.price > s.ma200).length / breadthRows.length) * 100).toFixed(1);
-  if (fundStale) { fundCache.asOf = new Date().toISOString(); fundCache.schemaVersion = 3; writeJson(FUND_CACHE, fundCache); }
+  if (fundStale) { fundCache.asOf = new Date().toISOString(); fundCache.schemaVersion = 4; writeJson(FUND_CACHE, fundCache); }
 
   const snapshot = buildSnapshot({ dataDate, inputs, stocks, stocksOk, stocksFailed, source: "refresh" });
   snapshot.excluded = excluded;
