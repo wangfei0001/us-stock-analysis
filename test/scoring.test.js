@@ -23,6 +23,13 @@ test("Dec 4 inputs reproduce the verified snapshot level (R3)", () => {
   assert.equal(levelForScore(score).level, "R3");
 });
 
+test("missing payroll consensus is shown as unavailable and has neutral surprise", () => {
+  const a = scoreMacroComponents({ ...DEC4, nfpExpectedK: null, nfpChangeK: -6 });
+  const b = scoreMacroComponents({ ...DEC4, nfpExpectedK: null, nfpChangeK: 90 });
+  assert.equal(a.find((x) => x.key === "jobs").score, b.find((x) => x.key === "jobs").score);
+  assert.match(a.find((x) => x.key === "jobs").detail, /无可核实预期值/);
+});
+
 test("event protection: FOMC 7-8 Dec, CPI 8-9 Dec, clean from 10 Dec, cap at one level", () => {
   assert.equal(applyEventProtection("R3", "2026-12-04").level, "R3"); // event day itself: no protection
   assert.equal(applyEventProtection("R3", "2026-12-07").level, "R4");

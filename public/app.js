@@ -189,7 +189,7 @@ function initStress(snap) {
     $("stTnxV").textContent = tnx.toFixed(2);
     $("stNfpV").textContent = (nfp >= 0 ? "+" : "") + nfp + "k";
     const policy = clamp(44 + (tnx - 4) * 20 + (inp.tnxChg20pp || 0) * 30 - (inp.spread10y2y || 0) * 10);
-    const jobs = clamp(21 + (4.5 - (inp.macro?.unemp?.value ?? 4)) * 10 - (nfp - 90) * 0.1 + (inp.macro?.unemp?.chg3m || 0) * 20);
+    const jobs = clamp(21 + (4.5 - (inp.macro?.unemp?.value ?? 4)) * 10 - (inp.nfpExpectedK == null ? 0 : nfp - inp.nfpExpectedK) * 0.1 + (inp.macro?.unemp?.chg3m || 0) * 20);
     const inflation = clamp(((inp.macro?.cpi?.yoy ?? 3.9) - 2) * 15 + (inp.macro?.cpi?.mom || 0) * 5);
     const sentiment = clamp((vix - 15) * 5 + Math.max(0, -(inp.spx?.chg5 || 0)) * 8 + Math.max(0, 60 - (inp.breadthAbove200 ?? 50)) * 1.5 + Math.max(0, -(inp.spx?.ret3m || 0)) * 0.5);
     const geo = clamp(28 + (inp.oilChg20 || 0) + (inp.goldChg20 || 0));

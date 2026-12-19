@@ -51,7 +51,7 @@ export function scoreMacroComponents(inp) {
   const policy = clamp(
     44 + (inp.tnx - 4) * 20 + (inp.tnxChg20pp || 0) * 30 - (inp.spread10y2y || 0) * 10,
   );
-  const nfpSurpriseK = (inp.nfpChangeK ?? 0) - (inp.nfpExpectedK ?? 0);
+  const nfpSurpriseK = inp.nfpExpectedK == null ? 0 : (inp.nfpChangeK ?? 0) - inp.nfpExpectedK;
   const jobs = clamp(
     21 + (4.5 - inp.unemp) * 10 - nfpSurpriseK * 0.1 + (inp.unempChg3m || 0) * 20,
   );
@@ -66,7 +66,7 @@ export function scoreMacroComponents(inp) {
     { key: "policy", label: "货币政策 / 利率", score: round1(policy), weight: 35,
       detail: `10年期美债 ${inp.tnx?.toFixed(2)}% · 长短利差 ${inp.spread10y2y >= 0 ? "+" : ""}${inp.spread10y2y?.toFixed(2)}pp · 20日 ${inp.tnxChg20pp >= 0 ? "+" : ""}${inp.tnxChg20pp?.toFixed(2)}pp` },
     { key: "jobs", label: "就业 / 经济", score: round1(jobs), weight: 25,
-      detail: `失业率 ${inp.unemp}% · 非农 ${inp.nfpChangeK >= 0 ? "+" : ""}${inp.nfpChangeK}k（预期 ${inp.nfpExpectedK >= 0 ? "+" : ""}${inp.nfpExpectedK}k）` },
+      detail: `失业率 ${inp.unemp}% · 非农 ${inp.nfpChangeK >= 0 ? "+" : ""}${inp.nfpChangeK}k（${inp.nfpExpectedK == null ? "无可核实预期值" : `预期 ${inp.nfpExpectedK >= 0 ? "+" : ""}${inp.nfpExpectedK}k`}）` },
     { key: "inflation", label: "通胀 / 增长", score: round1(inflation), weight: 15,
       detail: `CPI 同比 ${inp.cpiYoy}% · 环比 ${inp.cpiMom}%` },
     { key: "sentiment", label: "市场情绪 / 流动性", score: round1(sentiment), weight: 15,

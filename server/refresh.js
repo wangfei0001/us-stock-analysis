@@ -12,7 +12,7 @@ import { TICKERS } from "./tickers.js";
 import { MODEL } from "./config.js";
 import { sma, rsi, atr, buildSnapshot } from "./scoring.js";
 import {
-  fetchYahooHistory, fetchMacroInputs, fetchTickerCikMap,
+  fetchYahooHistory, fetchMacroInputs, fetchBlsMacroInputs, fetchTickerCikMap,
   fetchFundamentals, mapLimit,
 } from "./fetchers.js";
 import { generateAiAnalysis } from "./ai.js";
@@ -63,19 +63,28 @@ export async function runRefresh({ dataDateOverride = null, log = console } = {}
   // snapshot remains labeled with the actual last market bar date.
 
   // 2) Macro inputs: FRED (primary) with Yahoo fallbacks for market series.
+  const prev = readJson(path.join(SNAP_DIR, "latest.json"), null);
   let macro = null;
   try {
     const fred = await fetchMacroInputs(dataDate);
     macro = {
       unemp: fred.unemp, unempChg3m: fred.unempChg3m,
-      nfpChangeK: fred.nfpChangeK, nfpExpectedK: 90, // BLS consensus is not on a free feed; 90k was the Nov print's consensus, update per release
+      nfpChangeK: fred.nfpChangeK, nfpExpectedK: null,
       cpiYoy: fred.cpiYoy, cpiMom: fred.cpiMom,
       tnx: fred.tnx ?? idx.tnx?.lastClose ?? null,
       tnxChg20pp: fred.tnxChg20pp,
       spread10y2y: fred.spread10y2y ?? (idx.tnx && idx.irx ? +(idx.tnx.lastClose - idx.irx.lastClose).toFixed(2) : null),
     };
-  } catch (e) { log.log(`[refresh] FRED failed: ${e.message}`); }
-  const prev = readJson(path.join(SNAP_DIR, "latest.json"), null);
+  } catch (e) {
+    log.log(`[refresh] FRED failed: ${e.message}; trying BLS`);
+    try {
+      macro = await fetchBlsMacroInputs(dataDate);
+      macro.tnx = idx.tnx?.lastClose ?? null;
+      macro.tnxChg20pp = idx.tnx?.rows?.length > 20 ? +(idx.tnx.lastClose - idx.tnx.rows.at(-21).close).toFixed(2) : null;
+      macro.spread10y2y = prev?.inputs?.spread10y2y ?? null;
+    }
+    catch (blsError) { log.log(`[refresh] BLS failed: ${blsError.message}`); }
+  }
   if (!macro || macro.unemp == null || macro.cpiYoy == null) {
     if (!prev) throw new Error("No macro inputs and no previous snapshot — aborting");
     log.log("[refresh] macro fetch incomplete — reusing previous snapshot macro inputs");
@@ -84,7 +93,7 @@ export async function runRefresh({ dataDateOverride = null, log = console } = {}
       unemp: macro?.unemp ?? pm.unemp?.value ?? null,
       unempChg3m: macro?.unempChg3m ?? pm.unemp?.chg3m ?? null,
       nfpChangeK: macro?.nfpChangeK ?? pm.nfp?.changeK ?? null,
-      nfpExpectedK: 90,
+      nfpExpectedK: null,
       cpiYoy: macro?.cpiYoy ?? pm.cpi?.yoy ?? null,
       cpiMom: macro?.cpiMom ?? pm.cpi?.mom ?? null,
       tnx: macro?.tnx ?? prev.inputs?.tnx ?? null,
@@ -101,7 +110,7 @@ export async function runRefresh({ dataDateOverride = null, log = console } = {}
   const inputs = {
     tnx: macro.tnx, tnxChg20pp: macro.tnxChg20pp ?? 0, spread10y2y: macro.spread10y2y ?? 0,
     unemp: macro.unemp, unempChg3m: macro.unempChg3m ?? 0,
-    nfpChangeK: macro.nfpChangeK, nfpExpectedK: macro.nfpExpectedK ?? 90,
+    nfpChangeK: macro.nfpChangeK, nfpExpectedK: macro.nfpExpectedK,
     cpiYoy: macro.cpiYoy, cpiMom: macro.cpiMom ?? 0,
     vix: idx.vix?.lastClose ?? prev?.inputs?.vix ?? null,
     spxChg5: idx.spx ? pctChange(idx.spx.rows, 5) : prev?.inputs?.spx?.chg5 ?? null,
@@ -118,7 +127,7 @@ export async function runRefresh({ dataDateOverride = null, log = console } = {}
 
   // 3) Fundamentals cache (EDGAR, at most weekly).
   const fundCache = readJson(FUND_CACHE, { asOf: null, data: {} });
-  const fundStale = fundCache.schemaVersion !== 2 || !fundCache.asOf || (Date.now() - new Date(fundCache.asOf).getTime()) > 7 * 86400000;
+  const fundStale = fundCache.schemaVersion !== 3 || !fundCache.asOf || (Date.now() - new Date(fundCache.asOf).getTime()) > 7 * 86400000;
   let cikMap = null;
   if (fundStale) {
     try { cikMap = await fetchTickerCikMap(); } catch (e) { log.log(`[refresh] SEC ticker map failed: ${e.message}`); }
@@ -174,7 +183,7 @@ export async function runRefresh({ dataDateOverride = null, log = console } = {}
     stocks.push(r.value.row);
     stocksOk++;
   }
-  if (fundStale) { fundCache.asOf = new Date().toISOString(); fundCache.schemaVersion = 2; writeJson(FUND_CACHE, fundCache); }
+  if (fundStale) { fundCache.asOf = new Date().toISOString(); fundCache.schemaVersion = 3; writeJson(FUND_CACHE, fundCache); }
 
   const snapshot = buildSnapshot({ dataDate, inputs, stocks, stocksOk, stocksFailed, source: "refresh" });
   snapshot.excluded = excluded;

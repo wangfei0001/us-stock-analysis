@@ -9,7 +9,10 @@
 //     via sec.gov/files/company_tickers.json). Cached, refreshed at most
 //     weekly — fundamentals are stale-only data for a daily tool.
 
+import fs from "node:fs";
+
 const UA = process.env.EDGAR_USER_AGENT || "us-stocks-jackywang/1.0 (contact: us-stocks.jackywang.me)";
+const bundledCikMap = JSON.parse(fs.readFileSync(new URL("./cik-map.json", import.meta.url), "utf8"));
 const FETCH_TIMEOUT_MS = 15000;
 
 // SEC EDGAR asks for max 10 req/s. Space data.sec.gov requests >= 150ms apart.
@@ -146,6 +149,32 @@ export async function fetchMacroInputs(dataDate) {
   };
 }
 
+// Official BLS fallback when the VPS cannot reach FRED. Monthly series are
+// seasonally adjusted: unemployment %, nonfarm payrolls (thousands), CPI-U.
+export async function fetchBlsMacroInputs(dataDate) {
+  const series = await Promise.all(["LNS14000000", "CES0000000001", "CUSR0000SA0"].map(async (id) => {
+    const j = await fetchJson(`https://api.bls.gov/publicAPI/v2/timeseries/data/${id}`);
+    if (j.status !== "REQUEST_SUCCEEDED") throw new Error(`BLS ${id}: ${j.status}`);
+    return (j.Results?.series?.[0]?.data || [])
+      .filter((r) => /^M\d{2}$/.test(r.period) && Number.isFinite(Number(r.value)))
+      .map((r) => ({ date: `${r.year}-${r.period.slice(1)}-28`, value: Number(r.value) }))
+      .sort((a, b) => a.date.localeCompare(b.date));
+  }));
+  const [unrate, payems, cpi] = series;
+  const un = latestBefore(unrate, dataDate), un3m = latestBefore(unrate, shiftMonth(dataDate, -3));
+  const pay = latestBefore(payems, dataDate), payPrev = payems[payems.indexOf(pay) - 1];
+  const cpiNow = latestBefore(cpi, dataDate), cpiPrev = cpi[cpi.indexOf(cpiNow) - 1];
+  const cpiYearAgo = latestBefore(cpi, shiftMonth(dataDate, -12));
+  return {
+    unemp: un?.value ?? null,
+    unempChg3m: un && un3m ? +(un.value - un3m.value).toFixed(2) : null,
+    nfpChangeK: pay && payPrev ? Math.round(pay.value - payPrev.value) : null,
+    nfpExpectedK: null,
+    cpiYoy: cpiNow && cpiYearAgo ? +(((cpiNow.value / cpiYearAgo.value) - 1) * 100).toFixed(2) : null,
+    cpiMom: cpiNow && cpiPrev ? +(((cpiNow.value / cpiPrev.value) - 1) * 100).toFixed(2) : null,
+  };
+}
+
 function shiftMonth(dateISO, months) {
   const d = new Date(dateISO + "T12:00:00Z");
   d.setUTCMonth(d.getUTCMonth() + months);
@@ -157,11 +186,10 @@ function shiftMonth(dateISO, months) {
 let cikCache = null;
 export async function fetchTickerCikMap() {
   if (cikCache) return cikCache;
-  const j = await fetchJson("https://www.sec.gov/files/company_tickers.json", { Accept: "application/json" });
-  const map = {};
-  for (const v of Object.values(j)) map[v.ticker] = String(v.cik_str).padStart(10, "0");
-  cikCache = map;
-  return map;
+  // www.sec.gov blocks the production VPS, while data.sec.gov is reachable.
+  // The tracked universe has a checked CIK map bundled with each release.
+  cikCache = bundledCikMap;
+  return cikCache;
 }
 
 function pickConceptValue(data, form /* "10-K" | "10-Q" */) {
@@ -193,11 +221,11 @@ export async function fetchEdgarConceptAnnual(cik, concept) {
     const units = j?.units || {};
     const usd = units["USD"] || Object.values(units)[0];
     if (!usd) return [];
-    const rows = usd.filter((r) => r.form === "10-K" && r.val != null && r.fy != null);
-    // One row per fiscal year (dedupe: same fy may appear in amended filings).
-    const byFy = new Map();
-    for (const r of rows) if (!byFy.has(r.fy) || r.filed > byFy.get(r.fy).filed) byFy.set(r.fy, r);
-    return [...byFy.values()].sort((a, b) => b.fy - a.fy);
+    const rows = usd.filter((r) => r.form === "10-K" && r.val != null && r.start && r.end && (new Date(r.end) - new Date(r.start)) > 300 * 86400000);
+    // The same fiscal period is restated in later 10-Ks with a different fy.
+    const byEnd = new Map();
+    for (const r of rows) if (!byEnd.has(r.end) || r.filed > byEnd.get(r.end).filed) byEnd.set(r.end, r);
+    return [...byEnd.values()].sort((a, b) => b.end.localeCompare(a.end));
   } catch { return []; }
 }
 
@@ -235,22 +263,30 @@ export async function fetchFundamentals(ticker, cikMap, yahooQuote) {
   }
   if (!cik) return out;
   try {
-    const [revAnnual, ni, eq, eps] = await Promise.all([
+    const [contractRev, legacyRev, ni, eq, eps] = await Promise.all([
+      fetchEdgarConceptAnnual(cik, "RevenueFromContractWithCustomerExcludingAssessedTax"),
       fetchEdgarConceptAnnual(cik, "Revenues"),
       fetchEdgarConcept(cik, "NetIncomeLoss"),
       fetchEdgarConcept(cik, "StockholdersEquity"),
       fetchEdgarTtmEps(cik),
     ]);
+    let revAnnual = contractRev[0]?.end >= (legacyRev[0]?.end || "") ? contractRev : legacyRev;
+    if (!revAnnual.length) {
+      for (const concept of ["RevenueFromContractWithCustomerIncludingAssessedTax", "RevenuesNetOfInterestExpense"]) {
+        revAnnual = await fetchEdgarConceptAnnual(cik, concept);
+        if (revAnnual.length) break;
+      }
+    }
     if (eps != null) out.epsTtm = +eps.toFixed(2);
     const rev = revAnnual[0] || null;
     // Revenue growth: latest 10-K revenue vs the prior fiscal year.
     // Falls back to Yahoo's revenueGrowth only when EDGAR has < 2 years.
-    if (revAnnual.length >= 2 && revAnnual[1].value) {
-      out.revGrowth = +(((revAnnual[0].value / revAnnual[1].value) - 1) * 100).toFixed(1);
+    if (revAnnual.length >= 2 && revAnnual[1].val) {
+      out.revGrowth = +(((revAnnual[0].val / revAnnual[1].val) - 1) * 100).toFixed(1);
     } else if (yahooQuote?.revenueGrowth != null) {
       out.revGrowth = +(yahooQuote.revenueGrowth * 100).toFixed(1);
     }
-    if (ni && rev) out.netMargin = +((ni.value / rev.value) * 100).toFixed(1);
+    if (ni && rev?.val) out.netMargin = +((ni.value / rev.val) * 100).toFixed(1);
     if (ni && eq && eq.value) out.roe = +((ni.value / eq.value) * 100).toFixed(1);
   } catch { /* soft fail — blanks shown as — */ }
   return out;
