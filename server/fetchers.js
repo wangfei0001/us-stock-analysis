@@ -201,10 +201,31 @@ export async function fetchEdgarConceptAnnual(cik, concept) {
   } catch { return []; }
 }
 
+export function computeTtmEps(rows) {
+  const valid = rows.filter((r) => ["10-K", "10-Q"].includes(r.form) && r.start && r.end && Number.isFinite(r.val));
+  const annual = valid.filter((r) => r.form === "10-K" && r.fp === "FY" && (new Date(r.end) - new Date(r.start)) > 300 * 86400000)
+    .sort((a, b) => b.end.localeCompare(a.end) || b.filed.localeCompare(a.filed))[0];
+  if (!annual) return null;
+  const later = valid.filter((r) => r.form === "10-Q" && r.start > annual.start && Math.abs(new Date(r.start) - new Date(annual.end)) < 10 * 86400000 && r.end > annual.end)
+    .sort((a, b) => b.end.localeCompare(a.end) || b.filed.localeCompare(a.filed))[0];
+  if (!later) return annual.val;
+  const prior = valid.filter((r) => r.form === "10-Q" && r.start === annual.start && r.fp === later.fp)
+    .sort((a, b) => b.end.localeCompare(a.end) || b.filed.localeCompare(a.filed))[0];
+  return prior ? annual.val + later.val - prior.val : null;
+}
+
+export async function fetchEdgarTtmEps(cik) {
+  try {
+    await secGovThrottle();
+    const j = await fetchJson(`https://data.sec.gov/api/xbrl/companyconcept/CIK${cik}/us-gaap/EarningsPerShareDiluted.json`, { Accept: "application/json", Host: "data.sec.gov" });
+    return computeTtmEps(j?.units?.["USD/shares"] || []);
+  } catch { return null; }
+}
+
 // Fundamentals for one ticker: { revGrowth, netMargin, roe, pe, epsTtm }.
 // Revenue growth = latest annual revenue vs prior annual revenue.
-// pe/epsTtm are NOT in EDGAR filings; they come from Yahoo quote data
-// (trailingPE / trailingEps) when available, else null (shown as —).
+// Diluted EPS TTM comes from SEC XBRL; PE is computed from the latest close
+// during refresh. Yahoo quote is retained as a fallback for other callers.
 export async function fetchFundamentals(ticker, cikMap, yahooQuote) {
   const cik = cikMap?.[ticker];
   const out = { revGrowth: null, netMargin: null, roe: null, pe: null, epsTtm: null };
@@ -214,11 +235,13 @@ export async function fetchFundamentals(ticker, cikMap, yahooQuote) {
   }
   if (!cik) return out;
   try {
-    const [revAnnual, ni, eq] = await Promise.all([
+    const [revAnnual, ni, eq, eps] = await Promise.all([
       fetchEdgarConceptAnnual(cik, "Revenues"),
       fetchEdgarConcept(cik, "NetIncomeLoss"),
       fetchEdgarConcept(cik, "StockholdersEquity"),
+      fetchEdgarTtmEps(cik),
     ]);
+    if (eps != null) out.epsTtm = +eps.toFixed(2);
     const rev = revAnnual[0] || null;
     // Revenue growth: latest 10-K revenue vs the prior fiscal year.
     // Falls back to Yahoo's revenueGrowth only when EDGAR has < 2 years.

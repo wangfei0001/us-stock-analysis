@@ -1,1 +1,1 @@
-{"description":"美股分析工具 — Model C 保守防御型，每日自动更新（Yahoo / SEC EDGAR / FRED）","engines":{"node":">=20"},"name":"us-stocks","private":true,"scripts":{"refresh":"node server/refresh.js","start":"node server/server.js","test":"node --test test/scoring.test.js"},"type":"module","version":"1.0.0"}
+{"description":"美股分析工具 — Model C 保守防御型，每日自动更新（Yahoo / SEC EDGAR / FRED）","engines":{"node":">=20"},"name":"us-stocks","private":true,"scripts":{"refresh":"node server/refresh.js","start":"node server/server.js","test":"node --test test/*.test.js"},"type":"module","version":"1.0.0"}

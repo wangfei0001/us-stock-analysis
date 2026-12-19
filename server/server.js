@@ -17,7 +17,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { runRefresh, SNAP_DIR } from "./refresh.js";
-import { fetchYahooHistory, fetchTickerCikMap } from "./fetchers.js";
+import { fetchYahooHistory, fetchTickerCikMap, fetchEdgarTtmEps } from "./fetchers.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.join(__dirname, "..");
@@ -28,7 +28,7 @@ const detailCache = new Map();
 async function stockResearch(ticker) {
   const cached = detailCache.get(ticker);
   if (cached && Date.now() - cached.at < 30 * 60_000) return cached.value;
-  const [chart, news, filings] = await Promise.allSettled([
+  const [chart, news, filings, earnings] = await Promise.allSettled([
     fetchYahooHistory(ticker, "6mo", "1d"),
     fetch(`https://query1.finance.yahoo.com/v1/finance/search?q=${encodeURIComponent(ticker)}&newsCount=6&quotesCount=0`, { signal: AbortSignal.timeout(10000) }).then((r) => { if (!r.ok) throw new Error(`HTTP ${r.status}`); return r.json(); }),
     (async () => {
@@ -40,12 +40,19 @@ async function stockResearch(ticker) {
       return (recent.form || []).map((form, i) => ({ form, date: recent.filingDate[i], accession: recent.accessionNumber[i], document: recent.primaryDocument[i], cik: Number(cik) }))
         .filter((x) => ["10-K", "10-Q", "8-K"].includes(x.form)).slice(0, 6);
     })(),
+    (async () => {
+      const cik = (await fetchTickerCikMap())[ticker];
+      return cik ? fetchEdgarTtmEps(cik) : null;
+    })(),
   ]);
+  const price = readLatest()?.stocks?.find((s) => s.ticker === ticker)?.price;
+  const epsTtm = earnings.status === "fulfilled" ? earnings.value : null;
   const value = {
     ticker, candles: chart.status === "fulfilled" ? chart.value.rows.slice(-90) : [],
     news: news.status === "fulfilled" ? (news.value.news || []).filter((n) => n.link && n.title).slice(0, 6).map((n) => ({ title: n.title, publisher: n.publisher, published: n.providerPublishTime, url: n.link })) : [],
     filings: filings.status === "fulfilled" ? filings.value : [],
-    errors: [chart, news, filings].map((x, i) => x.status === "rejected" ? ["chart", "news", "filings"][i] : null).filter(Boolean),
+    epsTtm, pe: epsTtm > 0 && price > 0 ? +(price / epsTtm).toFixed(1) : null,
+    errors: [chart, news, filings, earnings].map((x, i) => x.status === "rejected" ? ["chart", "news", "filings", "earnings"][i] : null).filter(Boolean),
     fetchedAt: new Date().toISOString(),
   };
   detailCache.set(ticker, { at: Date.now(), value });

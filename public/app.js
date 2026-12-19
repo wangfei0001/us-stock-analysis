@@ -137,7 +137,7 @@ async function showDetail(ticker) {
         <div><div class="k">风险回报比</div><div class="mono">${rr}${extreme}</div></div>
         <div><div class="k">建议仓位</div><div class="mono">${s.positionPct ? s.positionPct + "%" : "—（当前等级下不建仓）"}</div></div>
         <div><div class="k">基本面：营收增速 / 净利率 / ROE</div><div class="mono">${fmt(f.revGrowth, 1)}% / ${fmt(f.netMargin, 1)}% / ${fmt(f.roe, 1)}%</div></div>
-        <div><div class="k">估值：PE / EPS（TTM）</div><div class="mono">${fmt(f.pe, 1)} / ${fmt(f.epsTtm)}</div></div>
+        <div><div class="k">估值：PE（收盘价估算） / EPS（近12个月）</div><div class="mono" id="stockValuation">${fmt(f.pe, 1)} / ${fmt(f.epsTtm)}</div></div>
       </div>
       <h3>五项分项分</h3>
       <div class="detail-grid">
@@ -160,6 +160,7 @@ async function showDetail(ticker) {
     if (!response.ok) throw new Error("研究资料暂不可用");
     const { research: data } = await response.json();
     if (request !== detailRequest) return;
+    if (data.epsTtm != null) $("stockValuation").textContent = `${fmt(data.pe, 1)} / ${fmt(data.epsTtm)}`;
     const candles = data.candles || [];
     if (candles.length) {
       const lo = Math.min(...candles.map((c) => c.low)), hi = Math.max(...candles.map((c) => c.high));

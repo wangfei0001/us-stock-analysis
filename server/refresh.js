@@ -12,7 +12,7 @@ import { TICKERS } from "./tickers.js";
 import { MODEL } from "./config.js";
 import { sma, rsi, atr, buildSnapshot } from "./scoring.js";
 import {
-  fetchYahooHistory, fetchYahooQuote, fetchMacroInputs, fetchTickerCikMap,
+  fetchYahooHistory, fetchMacroInputs, fetchTickerCikMap,
   fetchFundamentals, mapLimit,
 } from "./fetchers.js";
 import { generateAiAnalysis } from "./ai.js";
@@ -118,7 +118,7 @@ export async function runRefresh({ dataDateOverride = null, log = console } = {}
 
   // 3) Fundamentals cache (EDGAR, at most weekly).
   const fundCache = readJson(FUND_CACHE, { asOf: null, data: {} });
-  const fundStale = !fundCache.asOf || (Date.now() - new Date(fundCache.asOf).getTime()) > 7 * 86400000;
+  const fundStale = fundCache.schemaVersion !== 2 || !fundCache.asOf || (Date.now() - new Date(fundCache.asOf).getTime()) > 7 * 86400000;
   let cikMap = null;
   if (fundStale) {
     try { cikMap = await fetchTickerCikMap(); } catch (e) { log.log(`[refresh] SEC ticker map failed: ${e.message}`); }
@@ -148,14 +148,13 @@ export async function runRefresh({ dataDateOverride = null, log = console } = {}
       spark: closes.slice(-30),
       fundamentals: null, note: null,
     };
-    // Fundamentals: EDGAR if due, else cache; Yahoo quote for PE/EPS.
+    // SEC fundamentals refresh weekly; PE follows the latest close daily.
     let fund = fundCache.data[t.ticker];
     if (fundStale || !fund) {
-      const quote = await fetchYahooQuote(t.ticker);
-      fund = await fetchFundamentals(t.ticker, cikMap, quote);
+      fund = await fetchFundamentals(t.ticker, cikMap, null);
       fundCache.data[t.ticker] = fund;
     }
-    row.fundamentals = fund;
+    row.fundamentals = { ...fund, pe: fund?.epsTtm > 0 ? +(price / fund.epsTtm).toFixed(1) : null };
     return { excluded: false, row };
   });
 
@@ -175,7 +174,7 @@ export async function runRefresh({ dataDateOverride = null, log = console } = {}
     stocks.push(r.value.row);
     stocksOk++;
   }
-  if (fundStale) { fundCache.asOf = new Date().toISOString(); writeJson(FUND_CACHE, fundCache); }
+  if (fundStale) { fundCache.asOf = new Date().toISOString(); fundCache.schemaVersion = 2; writeJson(FUND_CACHE, fundCache); }
 
   const snapshot = buildSnapshot({ dataDate, inputs, stocks, stocksOk, stocksFailed, source: "refresh" });
   snapshot.excluded = excluded;
