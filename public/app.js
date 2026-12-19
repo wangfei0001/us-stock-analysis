@@ -116,7 +116,9 @@ function renderStocks() {
     tr.addEventListener("click", () => showDetail(tr.dataset.t)));
 }
 
-function showDetail(ticker) {
+let detailRequest = 0;
+async function showDetail(ticker) {
+  const request = ++detailRequest;
   const s = (SNAP.stocks || []).find((x) => x.ticker === ticker);
   if (!s) return;
   const f = s.fundamentals || {};
@@ -146,8 +148,34 @@ function showDetail(ticker) {
         <div><div class="k">资金情绪 10%</div><div class="mono">${p.flow ?? "—"}</div></div>
       </div>
       ${s.note ? `<div class="sub" style="margin-top:8px">备注：${s.note}</div>` : ""}
+      <div class="research-grid">
+        <section><h3>近 90 个交易日 K 线</h3><div id="stockChart" class="research-loading">加载行情中…</div></section>
+        <section><h3>近期消息</h3><div id="stockNews" class="research-loading">加载消息中…</div><h3>SEC 公司报告与公告</h3><div id="stockFilings" class="research-loading">加载文件中…</div></section>
+      </div>
+      <div id="researchMeta" class="sub"></div>
     </div>`;
   $("stockDetail").scrollIntoView({ behavior: "smooth", block: "nearest" });
+  try {
+    const response = await fetch(`/api/stocks/${encodeURIComponent(ticker)}`);
+    if (!response.ok) throw new Error("研究资料暂不可用");
+    const { research: data } = await response.json();
+    if (request !== detailRequest) return;
+    const candles = data.candles || [];
+    if (candles.length) {
+      const lo = Math.min(...candles.map((c) => c.low)), hi = Math.max(...candles.map((c) => c.high));
+      const y = (v) => 176 - (v - lo) / (hi - lo || 1) * 156;
+      const w = 720 / candles.length;
+      $("stockChart").innerHTML = `<svg viewBox="0 0 740 200" role="img" aria-label="${ticker} 日 K 线，${candles[0].date} 至 ${candles.at(-1).date}">${candles.map((c, i) => {
+        const x = 10 + i * w + w / 2, up = c.close >= (c.open ?? c.close), color = up ? "#34c77b" : "#e5484d";
+        return `<line x1="${x}" y1="${y(c.high)}" x2="${x}" y2="${y(c.low)}" stroke="${color}"/><rect x="${x - Math.max(2,w*.3)}" y="${Math.min(y(c.open ?? c.close),y(c.close))}" width="${Math.max(4,w*.6)}" height="${Math.max(1,Math.abs(y(c.open ?? c.close)-y(c.close)))}" fill="${color}"/>`;
+      }).join("")}</svg><div class="sub">${candles[0].date} — ${candles.at(-1).date} · Yahoo Finance 日线 · 美元 · 非盘中实时</div>`;
+    } else $("stockChart").textContent = "K 线暂不可用";
+    const safe = (v) => String(v ?? "").replace(/[&<>"']/g, (c) => ({ "&":"&amp;", "<":"&lt;", ">":"&gt;", '"':"&quot;", "'":"&#39;" })[c]);
+    const safeUrl = (v) => /^https:\/\//.test(v) ? safe(v) : "#";
+    $("stockNews").innerHTML = data.news?.length ? data.news.map((n) => `<div class="research-item"><a href="${safeUrl(n.url)}" target="_blank" rel="noopener noreferrer">${safe(n.title)}</a><div class="sub">${safe(n.publisher)} · ${n.published ? new Date(n.published * 1000).toLocaleDateString("zh-CN") : ""} · 原文</div></div>`).join("") : "暂无可用的近期消息";
+    $("stockFilings").innerHTML = data.filings?.length ? data.filings.map((f) => `<div class="research-item"><a href="https://www.sec.gov/Archives/edgar/data/${f.cik}/${safe(f.accession.replace(/-/g,""))}/${safe(f.document)}" target="_blank" rel="noopener noreferrer">${safe(f.form)} · ${safe(f.date)}</a></div>`).join("") : "暂无可用的 SEC 文件";
+    $("researchMeta").textContent = `研究资料抓取于 ${new Date(data.fetchedAt).toLocaleString("zh-CN")}；消息为原文链接，报告为 SEC 原始文件。`;
+  } catch { if (request === detailRequest && $("stockChart")) $("stockChart").textContent = "研究资料加载失败，请稍后重试"; }
 }
 
 // Stress test: same component formulas as server/scoring.js, applied to

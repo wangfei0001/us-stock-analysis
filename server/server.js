@@ -17,11 +17,40 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { runRefresh, SNAP_DIR } from "./refresh.js";
+import { fetchYahooHistory, fetchTickerCikMap } from "./fetchers.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.join(__dirname, "..");
 const PUBLIC = path.join(ROOT, "public");
 const PORT = parseInt(process.env.PORT || "3000", 10);
+const detailCache = new Map();
+
+async function stockResearch(ticker) {
+  const cached = detailCache.get(ticker);
+  if (cached && Date.now() - cached.at < 30 * 60_000) return cached.value;
+  const [chart, news, filings] = await Promise.allSettled([
+    fetchYahooHistory(ticker, "6mo", "1d"),
+    fetch(`https://query1.finance.yahoo.com/v1/finance/search?q=${encodeURIComponent(ticker)}&newsCount=6&quotesCount=0`, { signal: AbortSignal.timeout(10000) }).then((r) => { if (!r.ok) throw new Error(`HTTP ${r.status}`); return r.json(); }),
+    (async () => {
+      const cik = (await fetchTickerCikMap())[ticker];
+      if (!cik) return [];
+      const r = await fetch(`https://data.sec.gov/submissions/CIK${cik}.json`, { headers: { "User-Agent": process.env.EDGAR_USER_AGENT || "us-stocks-jackywang/1.0 (contact: us-stocks.jackywang.me)" }, signal: AbortSignal.timeout(10000) });
+      if (!r.ok) throw new Error(`HTTP ${r.status}`);
+      const recent = (await r.json()).filings?.recent || {};
+      return (recent.form || []).map((form, i) => ({ form, date: recent.filingDate[i], accession: recent.accessionNumber[i], document: recent.primaryDocument[i], cik: Number(cik) }))
+        .filter((x) => ["10-K", "10-Q", "8-K"].includes(x.form)).slice(0, 6);
+    })(),
+  ]);
+  const value = {
+    ticker, candles: chart.status === "fulfilled" ? chart.value.rows.slice(-90) : [],
+    news: news.status === "fulfilled" ? (news.value.news || []).filter((n) => n.link && n.title).slice(0, 6).map((n) => ({ title: n.title, publisher: n.publisher, published: n.providerPublishTime, url: n.link })) : [],
+    filings: filings.status === "fulfilled" ? filings.value : [],
+    errors: [chart, news, filings].map((x, i) => x.status === "rejected" ? ["chart", "news", "filings"][i] : null).filter(Boolean),
+    fetchedAt: new Date().toISOString(),
+  };
+  detailCache.set(ticker, { at: Date.now(), value });
+  return value;
+}
 
 const MIME = { ".html": "text/html; charset=utf-8", ".css": "text/css; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".json": "application/json; charset=utf-8", ".png": "image/png", ".svg": "image/svg+xml" };
 
@@ -122,6 +151,12 @@ const server = http.createServer(async (req, res) => {
   }
 
   if (url.pathname === "/api/history") return send(200, { ok: true, history: history() });
+
+  if (url.pathname.startsWith("/api/stocks/") && req.method === "GET") {
+    const ticker = url.pathname.slice("/api/stocks/".length).toUpperCase();
+    if (!/^[A-Z][A-Z0-9.-]{0,9}$/.test(ticker) || !readLatest()?.stocks?.some((s) => s.ticker === ticker)) return send(404, { ok: false, error: "股票不在当前研究列表" });
+    return send(200, { ok: true, research: await stockResearch(ticker) });
+  }
 
   if (url.pathname === "/api/refresh" && req.method === "POST") {
     if (Date.now() - lastManualRefresh < 30 * 60 * 1000 && lastManualRefresh !== 0) {

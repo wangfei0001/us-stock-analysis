@@ -54,13 +54,13 @@ export async function fetchYahooHistory(symbol, range = "1y", interval = "1d") {
       if (!r) throw new Error(`no chart result for ${symbol}`);
       const q = r.indicators?.quote?.[0] || {};
       const closes = (q.close || []).map((v) => (v == null ? null : v));
-      const highs = q.high || [], lows = q.low || [], vols = q.volume || [];
+      const highs = q.high || [], lows = q.low || [], opens = q.open || [], vols = q.volume || [];
       // Drop leading nulls; keep only rows with a close.
       const timestamps = r.timestamp || [];
       const rows = [];
       for (let i = 0; i < closes.length; i++) {
         if (closes[i] == null) continue;
-        rows.push({ date: timestamps[i] ? new Date(timestamps[i] * 1000).toISOString().slice(0, 10) : null, close: closes[i], high: highs[i] ?? closes[i], low: lows[i] ?? closes[i], volume: vols[i] ?? 0 });
+        rows.push({ date: timestamps[i] ? new Date(timestamps[i] * 1000).toISOString().slice(0, 10) : null, open: opens[i] ?? closes[i], close: closes[i], high: highs[i] ?? closes[i], low: lows[i] ?? closes[i], volume: vols[i] ?? 0 });
       }
       const meta = r.meta || {};
       return { symbol, rows, currency: meta.currency, exchange: meta.exchangeName,
