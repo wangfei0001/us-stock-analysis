@@ -70,7 +70,7 @@ export function scoreMacroComponents(inp) {
     { key: "inflation", label: "通胀 / 增长", score: round1(inflation), weight: 15,
       detail: `CPI 同比 ${inp.cpiYoy}% · 环比 ${inp.cpiMom}%` },
     { key: "sentiment", label: "市场情绪 / 流动性", score: round1(sentiment), weight: 15,
-      detail: `VIX ${inp.vix} · 标普5日 ${inp.spxChg5 >= 0 ? "+" : ""}${inp.spxChg5}% · 站上200日线 ${inp.breadthAbove200}%` },
+      detail: `VIX ${inp.vix} · 标普5日 ${inp.spxChg5 >= 0 ? "+" : ""}${inp.spxChg5}% · 研究池站上200日线 ${inp.breadthAbove200}%` },
     { key: "geo", label: "地缘 / 政策", score: round1(geo), weight: 10,
       detail: `原油20日 ${inp.oilChg20 >= 0 ? "+" : ""}${inp.oilChg20}% · 黄金20日 ${inp.goldChg20 >= 0 ? "+" : ""}${inp.goldChg20}%（市场代理指标）` },
   ];

@@ -1,15 +1,8 @@
+import { createHash } from "node:crypto";
+
 const OPENAI_URL = "https://api.openai.com/v1/chat/completions";
 
 export async function generateAiAnalysis(snapshot, log = console, cacheFile = null) {
-  if (cacheFile) {
-    try {
-      const fs = await import("node:fs/promises");
-      const cached = JSON.parse(await fs.readFile(cacheFile, "utf8"));
-      if (cached?.dataDate === snapshot.dataDate) return cached;
-    } catch { /* cache miss */ }
-  }
-  const key = process.env.OPENAI_API_KEY?.trim();
-  if (!key) return null;
   const top = (snapshot.stocks || []).slice(0, 8).map((s) => ({
     ticker: s.ticker, name: s.nameCn, score: s.scoreTotal, rating: s.rating,
     price: s.price, change: s.chgPct, sector: s.sector,
@@ -19,6 +12,16 @@ export async function generateAiAnalysis(snapshot, log = console, cacheFile = nu
     positionCap: snapshot.positionCap, components: snapshot.components,
     market: snapshot.inputs, topStocks: top,
   };
+  const inputHash = createHash("sha256").update(JSON.stringify(payload)).digest("hex");
+  if (cacheFile) {
+    try {
+      const fs = await import("node:fs/promises");
+      const cached = JSON.parse(await fs.readFile(cacheFile, "utf8"));
+      if (cached?.inputHash === inputHash) return cached;
+    } catch { /* cache miss */ }
+  }
+  const key = process.env.OPENAI_API_KEY?.trim();
+  if (!key) return null;
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), 45000);
   try {
@@ -36,7 +39,7 @@ export async function generateAiAnalysis(snapshot, log = console, cacheFile = nu
     const text = body?.choices?.[0]?.message?.content;
     if (!text) throw new Error("empty AI response");
     const parsed = JSON.parse(text.replace(/^```json\s*|\s*```$/g, ""));
-    const result = { ...parsed, model: process.env.OPENAI_MODEL || "gpt-4o-mini", generatedAt: new Date().toISOString(), dataDate: snapshot.dataDate };
+    const result = { ...parsed, model: process.env.OPENAI_MODEL || "gpt-4o-mini", generatedAt: new Date().toISOString(), dataDate: snapshot.dataDate, inputHash };
     if (cacheFile) {
       const fs = await import("node:fs/promises");
       await fs.mkdir(new URL(".", `file://${cacheFile}`).pathname, { recursive: true }).catch(() => {});

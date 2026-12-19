@@ -115,7 +115,7 @@ export async function runRefresh({ dataDateOverride = null, log = console } = {}
     vix: idx.vix?.lastClose ?? prev?.inputs?.vix ?? null,
     spxChg5: idx.spx ? pctChange(idx.spx.rows, 5) : prev?.inputs?.spx?.chg5 ?? null,
     spxRet3m: idx.spx ? pctChange(idx.spx.rows, 63) : prev?.inputs?.spx?.ret3m ?? null,
-    breadthAbove200: prev?.inputs?.breadthAbove200 ?? 57.5, // no free breadth feed; carried forward, disclosed in UI
+    breadthAbove200: prev?.inputs?.breadthAbove200 ?? 57.5,
     oilChg20: idx.oil ? pctChange(idx.oil.rows, 20) : prev?.inputs?.oilChg20 ?? null,
     goldChg20: idx.gold ? pctChange(idx.gold.rows, 20) : prev?.inputs?.goldChg20 ?? null,
     spx: { close: idx.spx.lastClose, chgPct: idx.spx.rows.length > 1 ? +(((idx.spx.lastClose / idx.spx.rows[idx.spx.rows.length - 2].close) - 1) * 100).toFixed(2) : null, chg5: idx.spx ? pctChange(idx.spx.rows, 5) : null, ret3m: idx.spx ? pctChange(idx.spx.rows, 63) : null },
@@ -183,6 +183,8 @@ export async function runRefresh({ dataDateOverride = null, log = console } = {}
     stocks.push(r.value.row);
     stocksOk++;
   }
+  const breadthRows = stocks.filter((s) => s.price > 0 && s.ma200 > 0);
+  if (breadthRows.length) inputs.breadthAbove200 = +((breadthRows.filter((s) => s.price > s.ma200).length / breadthRows.length) * 100).toFixed(1);
   if (fundStale) { fundCache.asOf = new Date().toISOString(); fundCache.schemaVersion = 3; writeJson(FUND_CACHE, fundCache); }
 
   const snapshot = buildSnapshot({ dataDate, inputs, stocks, stocksOk, stocksFailed, source: "refresh" });
